@@ -6,16 +6,16 @@ mod commands;
 mod config;
 mod ui;
 
-use backend::ApkBackend;
+use backend::XbpsBackend;
 use config::Config;
 
 #[derive(Parser)]
 #[command(
     name = "cpm",
-    author = "CrestEditor Team",
+    author = "Crest-IDE Team",
     version = "0.1.1",
-    about = "CrestEditor Package Manager - Modern APK frontend & Extension Manager",
-    long_about = "A high-performance package manager for Alpine Linux & CrestEditor with APT-style syntax, beautiful tables, and extension management."
+    about = "Crest-IDE Package Manager - Modern XBPS frontend & Extension Manager",
+    long_about = "A high-performance package manager for Void Linux & Crest-IDE with APT-style syntax, beautiful tables, and extension management."
 )]
 struct Cli {
     /// Suppress banner output
@@ -28,28 +28,28 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Install packages (apt-style syntax, wraps apk add)
+    /// Install packages (apt-style syntax, wraps xbps-install)
     Install(PackageArgs),
 
-    /// Remove packages (apt-style syntax, wraps apk del)
+    /// Remove packages (apt-style syntax, wraps xbps-remove)
     Remove(PackageArgs),
 
-    /// Update package indexes (wraps apk update)
+    /// Update package indexes (wraps xbps-install -S)
     Update,
 
-    /// Upgrade installed packages (wraps apk upgrade)
+    /// Upgrade installed packages (wraps xbps-install -u)
     Upgrade(UpgradeArgs),
 
-    /// Search for packages with pretty output (wraps apk search)
+    /// Search for packages with pretty output (wraps xbps-query -Rs)
     Search {
         /// Package name or keyword to search
         query: String,
     },
 
-    /// List installed packages
+    /// List installed packages (wraps xbps-query -l)
     List,
 
-    /// Manage CrestEditor extensions
+    /// Manage Crest-IDE extensions
     #[command(subcommand)]
     Ext(ExtCommands),
 
@@ -86,10 +86,10 @@ pub struct UpgradeArgs {
 
 #[derive(Subcommand)]
 pub enum ExtCommands {
-    /// List installed CrestEditor extensions
+    /// List installed Crest-IDE extensions
     List,
 
-    /// Scaffold a new CrestEditor extension template
+    /// Scaffold a new Crest-IDE extension template
     New {
         /// Extension unique identifier (e.g. my-theme, python-tools)
         id: String,
@@ -99,7 +99,7 @@ pub enum ExtCommands {
         name: Option<String>,
     },
 
-    /// Remove an installed CrestEditor extension
+    /// Remove an installed Crest-IDE extension
     Remove {
         /// Extension identifier to remove
         id: String,
@@ -145,7 +145,7 @@ fn main() -> Result<()> {
         ui::print_banner();
     }
 
-    // Config commands do not require an APK backend
+    // Config commands do not require an XBPS backend
     if let Commands::Config(ref config_cmd) = cli.command {
         match config_cmd {
             ConfigCommands::List => {
@@ -180,7 +180,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let backend = ApkBackend::detect()?;
+    let backend = XbpsBackend::detect()?;
 
     match cli.command {
         Commands::Install(args) => {

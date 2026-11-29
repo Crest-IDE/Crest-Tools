@@ -1,5 +1,5 @@
 #!/bin/sh
-# chsh - Change login shell for CrestEditor / Alpine Linux environment
+# chsh - Change login shell for Crest-IDE / Void Linux environment
 set -e
 
 VERSION="1.0.1"
@@ -8,21 +8,21 @@ VERSION="1.0.1"
 SETTINGS_FILE=""
 if [ -n "$PREFIX" ] && [ -f "$PREFIX/settings.json" ]; then
     SETTINGS_FILE="$PREFIX/settings.json"
-elif [ -f "/data/data/com.cresteditor/files/settings.json" ]; then
-    SETTINGS_FILE="/data/data/com.cresteditor/files/settings.json"
+elif [ -f "/data/data/com.crestide/files/settings.json" ]; then
+    SETTINGS_FILE="/data/data/com.crestide/files/settings.json"
 elif [ -f "$HOME/../settings.json" ]; then
     SETTINGS_FILE="$HOME/../settings.json"
 elif [ -n "$PREFIX" ]; then
     SETTINGS_FILE="$PREFIX/settings.json"
 else
-    SETTINGS_FILE="/data/data/com.cresteditor/files/settings.json"
+    SETTINGS_FILE="/data/data/com.crestide/files/settings.json"
 fi
 
 usage() {
     cat <<EOF
 Usage: chsh [options] [username]
 
-Change your login shell for CrestEditor environment.
+Change your login shell for Crest-IDE environment.
 
 Options:
   -s, --shell <shell>    Specify login shell (name or full path)
@@ -41,7 +41,7 @@ EOF
 }
 
 version() {
-    echo "chsh (CrestEditor Tools) version $VERSION"
+    echo "chsh (Crest-IDE Tools) version $VERSION"
     exit 0
 }
 
@@ -165,7 +165,7 @@ RESOLVED="$(resolve_shell "$NEW_SHELL" || true)"
 
 if [ -z "$RESOLVED" ]; then
     echo "chsh: '$NEW_SHELL' is not executable or not found." >&2
-    echo "Make sure the shell package is installed (e.g., 'cpm install $NEW_SHELL' or 'apk add $NEW_SHELL')." >&2
+    echo "Make sure the shell package is installed (e.g., 'cpm install $NEW_SHELL' or 'xbps-install $NEW_SHELL')." >&2
     exit 1
 fi
 

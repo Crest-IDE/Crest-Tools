@@ -1,19 +1,19 @@
-# CPM (CrestEditor Package Manager)
+# CPM (Crest-IDE Package Manager)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Language: Rust](https://img.shields.io/badge/language-Rust_2024-orange.svg)](https://www.rust-lang.org/)
-[![Ecosystem: CrestEditor](https://img.shields.io/badge/ecosystem-CrestEditor-purple.svg)](https://github.com/heySaish/Crest-Tools)
+[![Ecosystem: Crest-IDE](https://img.shields.io/badge/ecosystem-Crest--IDE-purple.svg)](https://github.com/heySaish/Crest-Tools)
 
-**CPM** is a high-performance CLI tool built with Rust for Alpine Linux & CrestEditor environments. It provides an intuitive APT-style frontend wrapper over Alpine's native `apk` package manager alongside a dedicated extension manager for the CrestEditor Android editor.
+**CPM** is a high-performance CLI tool built with Rust for Void Linux & Crest-IDE environments. It provides an intuitive APT-style frontend wrapper over Void's native `xbps` package manager alongside a dedicated extension manager for the Crest-IDE Android editor.
 
 ---
 
 ## ⚡ Features
 
 - **Modern CLI UX**: Rich terminal output with colorful status badges, spinners (`indicatif`), and clean structured tables (`comfy-table`).
-- **APT-style Syntax**: Friendly, familiar commands (`cpm install`, `cpm remove`, `cpm update`, `cpm upgrade`) wrapping Alpine's `apk`.
+- **APT-style Syntax**: Friendly, familiar commands (`cpm install`, `cpm remove`, `cpm update`, `cpm upgrade`) wrapping Void's `xbps`.
 - **Simulation Mode**: Run dry-runs (`--simulate` / `-s`) before modifying system packages.
-- **CrestEditor Extension Manager**: Create, list, inspect, and remove extensions for CrestEditor (`~/.crestcode/extensions/`).
+- **Crest-IDE Extension Manager**: Create, list, inspect, and remove extensions for Crest-IDE (`~/.crestcode/extensions/`).
 
 ---
 
@@ -42,16 +42,16 @@ cargo install --path .
 
 ## 📖 Usage Guide
 
-### 1. Package Management (`apk` wrapper)
+### 1. Package Management (`xbps` wrapper)
 
-| Command | Equivalent `apk` | Description |
+| Command | Equivalent `xbps` | Description |
 | :--- | :--- | :--- |
-| `cpm install <pkg...>` | `apk add <pkg...>` | Installs one or more packages |
-| `cpm remove <pkg...>` | `apk del <pkg...>` | Removes specified packages |
-| `cpm update` | `apk update` | Updates package repository indexes |
-| `cpm upgrade` | `apk upgrade` | Upgrades installed packages |
-| `cpm search <query>` | `apk search <query>` | Searches available packages |
-| `cpm list` | `apk info` | Lists all installed packages |
+| `cpm install <pkg...>` | `xbps-install <pkg...>` | Installs one or more packages |
+| `cpm remove <pkg...>` | `xbps-remove <pkg...>` | Removes specified packages |
+| `cpm update` | `xbps-install -S` | Updates package repository indexes |
+| `cpm upgrade` | `xbps-install -u` | Upgrades installed packages |
+| `cpm search <query>` | `xbps-query -Rs <query>` | Searches available packages |
+| `cpm list` | `xbps-query -l` | Lists all installed packages |
 
 #### Options:
 - `--simulate` / `-s`: Preview package operations without executing changes.
@@ -89,13 +89,13 @@ cpm --no-banner install curl
 
 ---
 
-### 3. CrestEditor Extension Management
+### 3. Crest-IDE Extension Management
 
 CPM manages extensions installed inside `~/.crestcode/extensions/`.
 
 | Command | Description |
 | :--- | :--- |
-| `cpm ext list` | Lists all installed CrestEditor extensions |
+| `cpm ext list` | Lists all installed Crest-IDE extensions |
 | `cpm ext new <id> [name]` | Scaffolds a new extension directory with `manifest.json` & `index.js` |
 | `cpm ext remove <id>` | Removes an installed extension by ID |
 
@@ -116,7 +116,7 @@ packages/cpm/
 ├── README.md           # Documentation
 └── src/
     ├── main.rs         # CLI entry point (Clap CLI parser)
-    ├── backend.rs      # Apk execution wrapper logic
+    ├── backend.rs      # XBPS execution wrapper logic
     ├── config.rs       # Configuration loader & manager
     ├── ui.rs           # Formatting, colored indicators & tables
     └── commands/
@@ -127,7 +127,7 @@ packages/cpm/
         ├── upgrade.rs
         ├── search.rs
         ├── list.rs
-        └── extension.rs # CrestEditor extension lifecycle
+        └── extension.rs # Crest-IDE extension lifecycle
 ```
 
 ---

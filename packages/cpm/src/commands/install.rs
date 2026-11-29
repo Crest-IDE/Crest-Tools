@@ -1,40 +1,22 @@
 use anyhow::Result;
 use colored::*;
-use serde::Deserialize;
 
-use crate::backend::ApkBackend;
+use crate::backend::{parse_xbps_dry_run, XbpsBackend};
 use crate::ui::{confirm_prompt, human_bytes, print_error, print_info, print_success};
 
-#[derive(Debug)]
-struct PlannedPackage {
-    action: String, // Installing, Upgrading
-    name: String,
-    version: String,
-}
-
-#[derive(Deserialize, Debug, Default)]
-struct PkgSizeInfo {
-    #[allow(dead_code)]
-    name: Option<String>,
-    #[serde(rename = "installed-size")]
-    installed_size: Option<u64>,
-    #[serde(rename = "file-size")]
-    file_size: Option<u64>,
-}
-
-pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: bool) -> Result<()> {
+pub fn run(backend: &XbpsBackend, packages: &[String], simulate: bool, auto_yes: bool) -> Result<()> {
     if packages.is_empty() {
         print_error("No packages specified to install.");
         return Ok(());
     }
 
-    // Step 1: Run dry-run with -u (upgrade allowed) and verbose output
-    let mut sim_args = vec!["add", "-u", "-v", "--simulate"];
+    // Step 1: Run dry-run (-n)
+    let mut sim_args = vec!["-n"];
     for p in packages {
         sim_args.push(p.as_str());
     }
 
-    let sim_output = backend.execute_output(&sim_args)?;
+    let sim_output = backend.execute_output("xbps-install", &sim_args)?;
 
     if !sim_output.status.success() {
         let err = String::from_utf8_lossy(&sim_output.stderr);
@@ -48,69 +30,19 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
         return Ok(());
     }
 
-    // Step 2: Parse planned operations
+    // Step 2: Parse planned operations and sizes from xbps-install -n output
     let stdout = String::from_utf8_lossy(&sim_output.stdout);
-    let mut planned: Vec<PlannedPackage> = Vec::new();
-
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        let parts: Vec<&str> = trimmed.split_whitespace().collect();
-        if let Some(idx) = parts.iter().position(|&p| p == "Installing" || p == "Upgrading") {
-            let action = parts[idx];
-            if parts.len() > idx + 2 {
-                let name = parts[idx + 1].to_string();
-                if action == "Installing" {
-                    let ver = parts[idx + 2].trim_matches(|c| c == '(' || c == ')').to_string();
-                    planned.push(PlannedPackage {
-                        action: action.to_string(),
-                        name,
-                        version: ver,
-                    });
-                } else if action == "Upgrading" {
-                    let old_ver = parts[idx + 2].trim_matches(|c| c == '(' || c == ')');
-                    let new_ver = parts.last().unwrap_or(&"").trim_matches(|c| c == '(' || c == ')');
-                    let display_ver = format!("{} -> {}", old_ver, new_ver);
-                    planned.push(PlannedPackage {
-                        action: action.to_string(),
-                        name,
-                        version: display_ver,
-                    });
-                }
-            }
-        }
-    }
+    let planned = parse_xbps_dry_run(&stdout);
 
     if planned.is_empty() {
         print_info("INFO", "All requested packages are already installed and up to date.");
         return Ok(());
     }
 
-    // Step 3: Query sizes
-    let pkg_names: Vec<&str> = planned.iter().map(|p| p.name.as_str()).collect();
-    let mut info_args = vec!["info", "--format", "json", "--fields", "name,file-size,installed-size"];
-    for name in &pkg_names {
-        info_args.push(name);
-    }
+    let total_download: u64 = planned.iter().map(|p| p.download_size).sum();
+    let total_installed: u64 = planned.iter().map(|p| p.installed_size).sum();
 
-    let mut total_download: u64 = 0;
-    let mut total_installed: u64 = 0;
-
-    if let Ok(info_out) = backend.execute_output(&info_args) {
-        if info_out.status.success() {
-            if let Ok(sizes) = serde_json::from_slice::<Vec<PkgSizeInfo>>(&info_out.stdout) {
-                for s in sizes {
-                    if let Some(fs) = s.file_size {
-                        total_download += fs;
-                    }
-                    if let Some(is) = s.installed_size {
-                        total_installed += is;
-                    }
-                }
-            }
-        }
-    }
-
-    // Step 4: Display pretty interactive preview
+    // Step 3: Display pretty interactive preview
     println!();
     println!("{}", "The following packages will be INSTALLED / UPGRADED:".bold());
     println!();
@@ -118,7 +50,7 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
     let max_len = planned.iter().map(|p| p.name.len()).max().unwrap_or(12);
 
     for pkg in &planned {
-        let symbol = if pkg.action == "Upgrading" {
+        let symbol = if pkg.action == "update" {
             "^".cyan().bold()
         } else {
             "+".green().bold()
@@ -142,14 +74,13 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
         format!("Disk: +{}", human_bytes(total_installed)).bright_magenta().bold()
     );
 
-    // If dry run requested, stop here
     if simulate {
         println!();
         print_info("DRY-RUN", "Simulation complete. No changes were made.");
         return Ok(());
     }
 
-    // Step 5: User confirmation prompt
+    // Step 4: User confirmation prompt
     if !auto_yes {
         let confirmed = confirm_prompt("Do you want to continue?")?;
         if !confirmed {
@@ -161,13 +92,13 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
     println!();
     print_info("INSTALL", "Applying changes...");
 
-    // Step 6: Execute actual installation with -u
-    let mut real_args = vec!["add", "-u"];
+    // Step 5: Execute actual installation (-y since user already confirmed)
+    let mut real_args = vec!["-y"];
     for p in packages {
         real_args.push(p.as_str());
     }
 
-    let status = backend.execute_interactive(&real_args)?;
+    let status = backend.execute_interactive("xbps-install", &real_args)?;
     if status.success() {
         println!();
         print_success("Package(s) installed/upgraded successfully!");

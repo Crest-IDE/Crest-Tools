@@ -1,37 +1,22 @@
 use anyhow::Result;
 use colored::*;
-use serde::Deserialize;
 
-use crate::backend::ApkBackend;
+use crate::backend::{parse_xbps_dry_run, XbpsBackend};
 use crate::ui::{confirm_prompt, human_bytes, print_error, print_info, print_success};
 
-#[derive(Debug)]
-struct RemovedPackage {
-    name: String,
-    version: String,
-}
-
-#[derive(Deserialize, Debug, Default)]
-struct PkgSizeInfo {
-    #[allow(dead_code)]
-    name: Option<String>,
-    #[serde(rename = "installed-size")]
-    installed_size: Option<u64>,
-}
-
-pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: bool) -> Result<()> {
+pub fn run(backend: &XbpsBackend, packages: &[String], simulate: bool, auto_yes: bool) -> Result<()> {
     if packages.is_empty() {
         print_error("No packages specified to remove.");
         return Ok(());
     }
 
-    // Step 1: Run dry-run / simulation with verbose output
-    let mut sim_args = vec!["del", "-v", "--simulate"];
+    // Step 1: Run dry-run (-n)
+    let mut sim_args = vec!["-n"];
     for p in packages {
         sim_args.push(p.as_str());
     }
 
-    let sim_output = backend.execute_output(&sim_args)?;
+    let sim_output = backend.execute_output("xbps-remove", &sim_args)?;
 
     if !sim_output.status.success() {
         let err = String::from_utf8_lossy(&sim_output.stderr);
@@ -47,50 +32,16 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
 
     // Step 2: Parse packages to remove
     let stdout = String::from_utf8_lossy(&sim_output.stdout);
-    let mut planned: Vec<RemovedPackage> = Vec::new();
-
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        // Look for: (X/Y) Purging name (version)
-        if trimmed.starts_with('(') {
-            let parts: Vec<&str> = trimmed.split_whitespace().collect();
-            if parts.len() >= 4 && parts[1] == "Purging" {
-                let name = parts[2].to_string();
-                let ver = parts[3].trim_matches(|c| c == '(' || c == ')').to_string();
-                planned.push(RemovedPackage {
-                    name,
-                    version: ver,
-                });
-            }
-        }
-    }
+    let planned = parse_xbps_dry_run(&stdout);
 
     if planned.is_empty() {
         print_info("INFO", "None of the specified packages are currently installed.");
         return Ok(());
     }
 
-    // Step 3: Query sizes
-    let pkg_names: Vec<&str> = planned.iter().map(|p| p.name.as_str()).collect();
-    let mut info_args = vec!["info", "--format", "json", "--fields", "name,installed-size"];
-    for name in &pkg_names {
-        info_args.push(name);
-    }
+    let total_freed: u64 = planned.iter().map(|p| p.installed_size).sum();
 
-    let mut total_freed: u64 = 0;
-    if let Ok(info_out) = backend.execute_output(&info_args) {
-        if info_out.status.success() {
-            if let Ok(sizes) = serde_json::from_slice::<Vec<PkgSizeInfo>>(&info_out.stdout) {
-                for s in sizes {
-                    if let Some(is) = s.installed_size {
-                        total_freed += is;
-                    }
-                }
-            }
-        }
-    }
-
-    // Step 4: Display pretty preview
+    // Step 3: Display pretty preview
     println!();
     println!("{}", "The following packages will be REMOVED:".bold());
     println!();
@@ -114,14 +65,13 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
         human_bytes(total_freed).bright_red().bold()
     );
 
-    // If dry run requested, stop here
     if simulate {
         println!();
         print_info("DRY-RUN", "Simulation complete. No changes were made.");
         return Ok(());
     }
 
-    // Step 5: User confirmation prompt
+    // Step 4: User confirmation prompt
     if !auto_yes {
         let confirmed = confirm_prompt("Do you want to continue?")?;
         if !confirmed {
@@ -133,13 +83,13 @@ pub fn run(backend: &ApkBackend, packages: &[String], simulate: bool, auto_yes: 
     println!();
     print_info("REMOVE", "Removing packages...");
 
-    // Step 6: Execute actual removal
-    let mut real_args = vec!["del"];
+    // Step 5: Execute actual removal (-y since user already confirmed)
+    let mut real_args = vec!["-y"];
     for p in packages {
         real_args.push(p.as_str());
     }
 
-    let status = backend.execute_interactive(&real_args)?;
+    let status = backend.execute_interactive("xbps-remove", &real_args)?;
     if status.success() {
         println!();
         print_success("Package(s) removed successfully!");

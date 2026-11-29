@@ -1,0 +1,111 @@
+name: Sync Packages to Crest-Packages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "packages/cpm/**"
+      - "packages/chsh/**"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify CREST_PACKAGES_TOKEN secret
+        env:
+          TOKEN: ${{ secrets.CREST_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::CREST_PACKAGES_TOKEN secret is not set! Add a GitHub PAT with write access to Crest-IDE/Crest-Packages."
+            exit 1
+          fi
+
+      - name: Checkout Crest-Tools
+        uses: actions/checkout@v4
+
+      - name: Setup Rust & musl target
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: Build cpm (aarch64 static musl)
+        working-directory: packages/cpm
+        run: |
+          cargo build --release --target aarch64-unknown-linux-musl
+          file target/aarch64-unknown-linux-musl/release/cpm
+
+      - name: Checkout Crest-IDE/Crest-Packages
+        uses: actions/checkout@v4
+        with:
+          repository: Crest-IDE/Crest-Packages
+          token: ${{ secrets.CREST_PACKAGES_TOKEN }}
+          path: crest-packages
+
+      - name: Sync packages and bump templates
+        run: |
+          set -euo pipefail
+
+          update_template_version() {
+            local tpl="$1"
+            local new_ver="$2"
+            local old_ver old_rev new_rev
+
+            old_ver=$(grep -E '^version=' "$tpl" | head -n1 | cut -d'=' -f2)
+            old_rev=$(grep -E '^revision=' "$tpl" | head -n1 | cut -d'=' -f2)
+            old_rev="${old_rev:-1}"
+
+            if [ "$new_ver" != "$old_ver" ]; then
+              sed -i "s/^version=.*/version=${new_ver}/" "$tpl"
+              sed -i "s/^revision=.*/revision=1/" "$tpl"
+            else
+              new_rev=$((old_rev + 1))
+              sed -i "s/^revision=.*/revision=${new_rev}/" "$tpl"
+            fi
+          }
+
+          # 1. Sync cpm
+          CPM_BIN="packages/cpm/target/aarch64-unknown-linux-musl/release/cpm"
+          CPM_DEST="crest-packages/srcpkgs/cpm/files/cpm"
+          CPM_TPL="crest-packages/srcpkgs/cpm/template"
+          CPM_VER=$(grep -m1 '^version' packages/cpm/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+
+          mkdir -p "$(dirname "$CPM_DEST")"
+          if [ ! -f "$CPM_DEST" ] || ! cmp -s "$CPM_BIN" "$CPM_DEST"; then
+            cp "$CPM_BIN" "$CPM_DEST"
+            chmod 755 "$CPM_DEST"
+            update_template_version "$CPM_TPL" "$CPM_VER"
+            echo "Updated cpm -> version $CPM_VER"
+          else
+            echo "cpm binary unchanged, skipping."
+          fi
+
+          # 2. Sync chsh
+          CHSH_SRC="packages/chsh/bin/chsh"
+          CHSH_DEST="crest-packages/srcpkgs/chsh/files/chsh"
+          CHSH_TPL="crest-packages/srcpkgs/chsh/template"
+          CHSH_VER=$(grep -m1 '^VERSION=' "$CHSH_SRC" | sed -E 's/.*"([^"]+)".*/\1/')
+
+          mkdir -p "$(dirname "$CHSH_DEST")"
+          if [ ! -f "$CHSH_DEST" ] || ! cmp -s "$CHSH_SRC" "$CHSH_DEST"; then
+            cp "$CHSH_SRC" "$CHSH_DEST"
+            chmod 755 "$CHSH_DEST"
+            update_template_version "$CHSH_TPL" "$CHSH_VER"
+            echo "Updated chsh -> version $CHSH_VER"
+          else
+            echo "chsh script unchanged, skipping."
+          fi
+
+      - name: Commit & Push to Crest-Packages
+        working-directory: crest-packages
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes to sync."
+            exit 0
+          fi
+
+          git config user.name "Crest-IDE Bot"
+          git config user.email "bot@crestcode.dev"
+          git add srcpkgs/cpm srcpkgs/chsh
+          git commit -m "chore(sync): update packages from Crest-Tools (${GITHUB_SHA::7})"
+          git push origin main
